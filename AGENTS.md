@@ -33,3 +33,4 @@ use the editor.
 
 - AI features call Google Gemini directly from server-only code (`src/lib/ai.server.ts`) using the `GEMINI_API_KEY` secret, at the owner's request (gemini-2.5-flash first, falling back to a current Flash model when Google returns 404); never call Gemini or read the key from browser code.
 - Emergency warnings are decided client-side (`src/lib/emergency.ts`) before any AI call and re-checked on the server; AI output never downgrades them.
+- The floating Baymini chat sends the full visible conversation to a server function each turn and keeps nothing after the page closes; chat health text must not be stored or logged.

@@ -1,56 +1,41 @@
 import { X } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
-const MESSAGES = [
-  "Hi! I'm Baymini, your health companion. Ready to build your plan?",
-  "Tip: sip some water — your body will thank you.",
-  "Tip: a short walk after meals does wonders.",
-  "Tip: aim for 7–8 hours of sleep tonight.",
-  "Tip: take three slow, deep breaths with me.",
-] as const;
+import type { ChatItem } from "@/components/chat/BayminiChatPanel";
+import { sendChatMessage } from "@/lib/chat.functions";
+import { detectChatEmergency } from "@/lib/emergency";
 
-/** Original Baymini mascot: a chubby white healthcare companion robot. */
+const BayminiChatPanel = lazy(() => import("@/components/chat/BayminiChatPanel"));
+
+const GREETING = "Hello! I am Baymini, your personal healthcare companion. Click me to chat!";
+const WELCOME: ChatItem = {
+  id: "welcome",
+  role: "assistant",
+  text: "Hello. I am Baymini, your personal healthcare companion. You can ask me anything about wellness, nutrition, fitness, or daily health habits!",
+};
+
+/** Original Baymini mascot: a soft, marshmallow-style white medical companion robot. */
 function MascotSvg() {
+  const body = { fill: "var(--surface)", stroke: "var(--border)", strokeWidth: 2 };
   return (
     <svg viewBox="0 0 96 96" role="img" aria-hidden="true" className="h-full w-full drop-shadow-md">
-      {/* waving arm */}
-      <g className="mascot-wave" style={{ transformOrigin: "78px 52px" }}>
-        <path
-          d="M74 52 Q86 46 88 34"
-          fill="none"
-          stroke="var(--leaf)"
-          strokeWidth="6"
-          strokeLinecap="round"
-        />
-        <circle cx="88" cy="32" r="6" fill="var(--surface)" stroke="var(--leaf)" strokeWidth="2.5" />
-      </g>
-      {/* resting arm */}
-      <path
-        d="M22 54 Q12 58 12 66"
-        fill="none"
-        stroke="var(--leaf)"
-        strokeWidth="6"
-        strokeLinecap="round"
-      />
-      {/* chubby round body */}
-      <ellipse cx="48" cy="56" rx="30" ry="28" fill="var(--surface)" stroke="var(--border)" strokeWidth="2" />
-      {/* antenna sprout */}
-      <path d="M48 28 Q48 20 54 17" fill="none" stroke="var(--leaf)" strokeWidth="3" strokeLinecap="round" />
-      <circle cx="56" cy="16" r="4" fill="var(--leaf)" />
-      {/* face: dot eyes joined by a thin line, gentle smile */}
-      <g className="mascot-blink" style={{ transformOrigin: "48px 50px" }}>
-        <line x1="38" y1="50" x2="58" y2="50" stroke="var(--primary)" strokeWidth="2" strokeLinecap="round" />
-        <circle cx="38" cy="50" r="3.4" fill="var(--primary)" />
-        <circle cx="58" cy="50" r="3.4" fill="var(--primary)" />
-      </g>
-      <path d="M42 60 Q48 65 54 60" fill="none" stroke="var(--primary)" strokeWidth="2.5" strokeLinecap="round" />
-      {/* rosy cheeks */}
-      <circle cx="32" cy="57" r="3" fill="var(--sage)" opacity="0.7" />
-      <circle cx="64" cy="57" r="3" fill="var(--sage)" opacity="0.7" />
-      {/* little health cross badge */}
-      <g>
-        <circle cx="48" cy="74" r="7" fill="var(--sage-soft)" stroke="var(--leaf)" strokeWidth="1.5" />
-        <path d="M48 71 v6 M45 74 h6" stroke="var(--leaf)" strokeWidth="2" strokeLinecap="round" />
+      <g className="mascot-breathe" style={{ transformOrigin: "48px 88px" }}>
+        <ellipse cx="20" cy="60" rx="8" ry="15" transform="rotate(18 20 60)" {...body} />
+        <g className="mascot-wave" style={{ transformOrigin: "72px 54px" }}>
+          <ellipse cx="80" cy="46" rx="7" ry="13" transform="rotate(-30 80 46)" {...body} />
+        </g>
+        <ellipse cx="38" cy="84" rx="9" ry="6" {...body} />
+        <ellipse cx="58" cy="84" rx="9" ry="6" {...body} />
+        <path d="M48 34 C70 34 76 50 76 64 C76 80 64 86 48 86 C32 86 20 80 20 64 C20 50 26 34 48 34 Z" {...body} />
+        <path d="M29 52 Q32 45 39 42" fill="none" stroke="var(--border)" strokeWidth="1.5" strokeLinecap="round" opacity="0.6" />
+        <ellipse cx="48" cy="24" rx="18" ry="13" {...body} />
+        <g className="mascot-blink" style={{ transformOrigin: "48px 24px" }}>
+          <line x1="40" y1="24" x2="56" y2="24" stroke="var(--foreground)" strokeWidth="1.6" strokeLinecap="round" />
+          <circle cx="40" cy="24" r="3.2" fill="var(--foreground)" />
+          <circle cx="56" cy="24" r="3.2" fill="var(--foreground)" />
+        </g>
+        <circle cx="60" cy="52" r="6.5" fill="var(--sage-soft)" stroke="var(--leaf)" strokeWidth="1.5" />
+        <path d="M60 48.5 v7 M56.5 52 h7" stroke="var(--leaf)" strokeWidth="2.2" strokeLinecap="round" />
       </g>
     </svg>
   );
@@ -58,23 +43,43 @@ function MascotSvg() {
 
 export function MascotWidget() {
   const [bubbleOpen, setBubbleOpen] = useState(true);
-  const [index, setIndex] = useState(0);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [items, setItems] = useState<ChatItem[]>([WELCOME]);
+  const [thinking, setThinking] = useState(false);
 
-  function handleMascotClick() {
-    if (!bubbleOpen) {
-      setBubbleOpen(true);
-      return;
+  async function send(text: string) {
+    // Emergency check runs before the AI call so the warning shows instantly.
+    const emergency = detectChatEmergency(text);
+    const userItem: ChatItem = { id: crypto.randomUUID(), role: "user", text, emergency };
+    const history = [...items, userItem];
+    setItems(history);
+    setThinking(true);
+    const fail = (msg: string): ChatItem => ({ id: crypto.randomUUID(), role: "assistant", text: msg, error: true });
+    try {
+      const turns = history
+        .filter((m) => m.id !== "welcome" && !m.error)
+        .slice(-20)
+        .map((m) => ({ role: m.role, text: m.text }));
+      const res = await sendChatMessage({ data: { turns } });
+      setItems((cur) => [
+        ...cur,
+        res.ok ? { id: crypto.randomUUID(), role: "assistant", text: res.data.reply } : fail(res.message),
+      ]);
+    } catch {
+      setItems((cur) => [...cur, fail("Sorry, I could not reply just now. Please try again.")]);
+    } finally {
+      setThinking(false);
     }
-    setIndex((i) => (i + 1) % MESSAGES.length);
   }
 
   return (
-    <div className="pointer-events-none fixed bottom-3 right-3 z-30 flex flex-col items-end gap-2 sm:bottom-5 sm:right-5">
-      {bubbleOpen ? (
-        <div
-          role="status"
-          className="pointer-events-auto relative max-w-[220px] animate-fade-up rounded-2xl rounded-br-sm border border-border bg-card px-4 py-3 shadow-lift sm:max-w-[240px]"
-        >
+    <div className="pointer-events-none fixed bottom-3 right-3 z-40 flex flex-col items-end gap-2 sm:bottom-5 sm:right-5">
+      {chatOpen ? (
+        <Suspense fallback={null}>
+          <BayminiChatPanel items={items} thinking={thinking} onSend={send} onClose={() => setChatOpen(false)} />
+        </Suspense>
+      ) : bubbleOpen ? (
+        <div className="pointer-events-auto relative max-w-[220px] animate-fade-up rounded-2xl rounded-br-sm border border-border bg-card px-4 py-3 shadow-lift sm:max-w-[240px]">
           <button
             type="button"
             onClick={() => setBubbleOpen(false)}
@@ -83,14 +88,14 @@ export function MascotWidget() {
           >
             <X className="h-3.5 w-3.5" strokeWidth={2} />
           </button>
-          <p className="font-body text-xs leading-relaxed text-foreground sm:text-sm">{MESSAGES[index]}</p>
-          <p className="mt-1 font-body text-[10px] text-muted-foreground">Tap Baymini for another tip</p>
+          <p className="font-body text-xs leading-relaxed text-foreground sm:text-sm">{GREETING}</p>
         </div>
       ) : null}
       <button
         type="button"
-        onClick={handleMascotClick}
-        aria-label="Baymini mascot — hear a wellness tip"
+        onClick={() => setChatOpen((o) => !o)}
+        aria-label={chatOpen ? "Minimize Baymini chat" : "Chat with Baymini"}
+        aria-expanded={chatOpen}
         className="pointer-events-auto h-16 w-16 rounded-full transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-20 sm:w-20"
       >
         <span className="mascot-float block h-full w-full">

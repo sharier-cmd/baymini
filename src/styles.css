@@ -306,6 +306,14 @@
   50% { transform: rotate(-14deg); }
 }
 
+@keyframes mascot-breathe {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(1.03, 0.98); }
+}
+.mascot-breathe {
+  animation: mascot-breathe 3.6s ease-in-out infinite;
+}
+
 .mascot-float {
   animation: mascot-float 3.2s ease-in-out infinite;
 }
@@ -320,6 +328,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .mascot-float,
+  .mascot-breathe,
   .mascot-blink,
   .mascot-wave {
     animation: none;
